@@ -50,6 +50,12 @@ importers:
 
   apps/api:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.1184.0
+        version: 3.1184.0
+      '@aws-sdk/s3-request-presigner':
+        specifier: 3.1184.0
+        version: 3.1184.0
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -90,6 +96,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@soundfetch/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@soundfetch/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -136,6 +145,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1184.0
         version: 3.1184.0
+      '@soundfetch/api':
+        specifier: workspace:*
+        version: link:../api
       bullmq:
         specifier: 6.7.11
         version: 6.7.11(ioredis@6.1.1)(pg@8.23.1)
@@ -235,6 +247,10 @@ packages:
 
   '@aws-sdk/nested-clients@3.998.5':
     resolution: {integrity: sha512-9w5mkwVLOuGqlJkPR1uhod6ZP+TOtaxrKtvK2pY9G/+FEx0e8wYRLIDeg30dYQjFDx27jHGSzEA+OaMqxeyTPg==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/s3-request-presigner@3.1184.0':
+    resolution: {integrity: sha512-hO7gcSw4Q/5mCQGNtDN9h98ALKjsssUMmK3MpvhsFchaBTMMFxg+gp/GxFtECt+1yWtOyaFjfc0E69ZtoTrHAg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/signature-v4-multi-region@3.996.52':
@@ -3030,6 +3046,15 @@ snapshots:
       '@smithy/core': 3.41.1
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.9.1
+
+  '@aws-sdk/s3-request-presigner@3.1184.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/signature-v4-multi-region': 3.996.52
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 

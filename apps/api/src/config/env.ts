@@ -40,7 +40,54 @@ const schema = z
       ),
     REQUEST_TIMEOUT_MS: integer(10000, 120000),
     BODY_LIMIT_BYTES: integer(16384, 1048576),
+    SESSION_TTL_SECONDS: integer(86400, 604800),
+    SESSION_ROTATE_SECONDS: integer(3600, 604800),
+    SESSION_RATE_KEY: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43,128}$/)
+      .optional(),
     SHUTDOWN_TIMEOUT_MS: integer(10000, 120000),
+    MUSICBRAINZ_CONTACT: z.email().optional(),
+    OWNED_AUDIO_ROOT: z.string().trim().min(1).optional(),
+    JAMENDO_AUDIO_APPROVED: z.enum(['true', 'false']).default('false'),
+    AUDIO_MATCH_HIGH: z.coerce.number().int().min(1).max(100).default(88),
+    AUDIO_MATCH_POSSIBLE: z.coerce.number().int().min(1).max(100).default(56),
+    SPOTIFY_RESOLVE_ENABLED: z.enum(['true', 'false']).default('false'),
+    SPOTIFY_ACCESS_VERIFIED: z.enum(['true', 'false']).default('false'),
+    SPOTIFY_CLIENT_ID: z
+      .string()
+      .regex(/^[A-Za-z0-9]{1,128}$/)
+      .optional(),
+    SPOTIFY_CLIENT_SECRET: z
+      .string()
+      .regex(/^[A-Za-z0-9]{1,256}$/)
+      .optional(),
+    SPOTIFY_MARKET: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .optional(),
+    JAMENDO_CLIENT_ID: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]{1,128}$/)
+      .optional(),
+    JAMENDO_APPROVED: z.enum(['true', 'false']).default('false'),
+    JAMENDO_MIN_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(60000)
+      .default(1500),
+  })
+  .refine((env) => env.AUDIO_MATCH_POSSIBLE < env.AUDIO_MATCH_HIGH, {
+    path: ['AUDIO_MATCH_HIGH'],
+  })
+  .refine(
+    (env) =>
+      env.JAMENDO_AUDIO_APPROVED === 'false' || env.JAMENDO_APPROVED === 'true',
+    { path: ['JAMENDO_AUDIO_APPROVED'] },
+  )
+  .refine((env) => env.JAMENDO_APPROVED !== 'true' || !!env.JAMENDO_CLIENT_ID, {
+    path: ['JAMENDO_CLIENT_ID'],
   })
   .refine(
     (v) =>

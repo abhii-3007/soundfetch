@@ -513,6 +513,22 @@
   padding: 6px;
   background: var(--color-raised);
 }
+.spotify-recording {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+.spotify-cover {
+  object-fit: contain;
+  border-radius: 8px;
+}
+.spotify-attribution {
+  display: inline-block;
+  padding-block: 10px;
+}
 .source h3,
 .history-row h3 {
   font-weight: 600;
@@ -566,4 +582,12 @@
 }
 .report-form .sf-button {
   justify-self: start;
+}
+.query-bar > .sf-field:has(.artist-filter) {
+  flex: 0 0 min(100%, 15rem);
+}
+@media (max-width: 40rem) {
+  .query-bar > .sf-field:has(.artist-filter) {
+    flex-basis: 100%;
+  }
 }

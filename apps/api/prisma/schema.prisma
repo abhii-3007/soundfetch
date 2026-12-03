@@ -11,7 +11,11 @@ enum JobStatus {
   QUEUED
   AUTHORIZING
   FETCHING
+  VALIDATING
   PROCESSING
+  UPLOADING
+  READY
+  EXPIRED
   COMPLETED
   FAILED
   CANCELLED
@@ -19,14 +23,15 @@ enum JobStatus {
 }
 
 model Session {
-  id        String            @id @default(uuid()) @db.Uuid
-  tokenHash String            @unique @db.Char(64)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
-  expiresAt DateTime
-  jobs      DownloadJob[]
-  history   DownloadHistory[]
-  quotas    UsageQuota[]
+  id                String            @id @default(uuid()) @db.Uuid
+  tokenHash         String            @unique @db.Char(64)
+  previousTokenHash String?           @unique @db.Char(64)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  expiresAt         DateTime
+  jobs              DownloadJob[]
+  history           DownloadHistory[]
+  quotas            UsageQuota[]
 
   @@index([expiresAt])
 }
@@ -78,6 +83,7 @@ model SourceLicense {
   validUntil          DateTime
   territories         String[]
   permitsDownload     Boolean            @default(false)
+  permitsPreview      Boolean            @default(false)
   permitsTranscode    Boolean            @default(false)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
@@ -103,14 +109,25 @@ model DownloadJob {
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   completedAt    DateTime?
+  requestedTrack String?           @db.VarChar(128)
+  bitrate        Int?
+  confirmed      Boolean           @default(false)
+  progress       Int               @default(0)
+  bytes          Int?
+  expiresAt      DateTime?
+  runToken       String?           @db.Uuid
+  deadLetteredAt DateTime?
+  hiddenAt       DateTime?
   history        DownloadHistory[]
 
   @@unique([sessionId, idempotencyKey])
   @@unique([id, sessionId])
   @@index([sessionId, createdAt])
+  @@index([sessionId, hiddenAt, createdAt, id])
   @@index([status, createdAt])
   @@index([sourceId])
   @@index([licenseId, sourceId])
+  @@index([status, expiresAt])
 }
 
 model DownloadHistory {

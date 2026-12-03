@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto'
+import type { SearchPage, Track } from '@soundfetch/shared'
+import type { MetadataProvider, SearchQuery } from '../providers/metadata.js'
+import { ApiError } from '../utilities/errors.js'
+import { log } from '../utilities/logger.js'
+export interface SearchCache {
+  get(key: string): Promise<string | null>
+  set(key: string, value: string, ttl: number): Promise<unknown>
+}
+export const maxOffset = 500
+export const normalized = (s: string) =>
+  s.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')
+function identity(track: Track) {
+  return track.isrc
+    ? 'isrc:' + track.isrc + ':' + normalized(track.version ?? '')
+    : track.id
+}
+function relevance(track: Track, query: SearchQuery) {
+  const title = normalized(track.title),
+    artist = normalized(track.artist)
+  const text = normalized(query.title ?? query.text ?? '')
+  const performer = normalized(query.artist ?? query.text ?? '')
+  return (
+    (text && title === text ? 8 : text && title.startsWith(text) ? 4 : 0) +
+    (performer && artist === performer
+      ? 6
+      : performer && artist.startsWith(performer)
+        ? 3
+        : 0)
+  )
+}
+export function createSearch(
+  providers: MetadataProvider[],
+  cache: SearchCache,
+) {
+  async function cached<T>(
+    provider: MetadataProvider,
+    request: unknown,
+    load: () => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<T> {
+    const { name, cacheSeconds } = provider.getProviderCapabilities()
+    const key =
+      'metadata-v1-' +
+      createHash('sha256')
+        .update(JSON.stringify([name, request]))
+        .digest('hex')
+    if (cacheSeconds) {
+      try {
+        const item = await cache.get(key)
+        if (item !== null) {
+          signal.throwIfAborted()
+          return JSON.parse(item) as T
+        }
+      } catch {
+        log('info', 'search_cache_read_failed', { provider: name })
+      }
+    }
+    signal.throwIfAborted()
+    const result = await load()
+    signal.throwIfAborted()
+    if (cacheSeconds)
+      try {
+        await cache.set(key, JSON.stringify(result), cacheSeconds)
+      } catch {
+        log('info', 'search_cache_write_failed', { provider: name })
+      }
+    return result
+  }
+  return {
+    async search(
+      query: SearchQuery,
+      limit: number,
+      cursor: Partial<Record<Track['provider'], number>> | null,
+      signal: AbortSignal,
+    ): Promise<SearchPage> {
+      const selected = providers.filter(
+        (p) =>
+          !cursor || cursor[p.getProviderCapabilities().name] !== undefined,
+      )
+      if (!providers.length)
+        throw new ApiError(
+          503,
+          'CATALOG_UNAVAILABLE',
+          'No catalog is configured.',
+        )
+      const pageSize = Math.floor(limit / Math.max(1, selected.length))
+      const pages = await Promise.allSettled(
+        selected.map((provider) => {
+          const offset = cursor?.[provider.getProviderCapabilities().name] ?? 0
+          const pagination = { offset, limit: pageSize }
+          return cached(
+            provider,
+            [query, pagination],
+            () => provider.searchTracks(query, pagination, signal),
+            signal,
+          )
+        }),
+      )
+      signal.throwIfAborted()
+      const items: Track[] = []
+      const unavailableProviders: Track['provider'][] = []
+      const next: Partial<Record<Track['provider'], number>> = {}
+      pages.forEach((page, index) => {
+        const provider = selected[index]!.getProviderCapabilities().name
+        if (page.status === 'rejected') {
+          unavailableProviders.push(provider)
+          log('info', 'catalog_provider_unavailable', { provider })
+          return
+        }
+        items.push(...page.value.items)
+        if (
+          page.value.nextOffset !== null &&
+          page.value.nextOffset <= maxOffset
+        )
+          next[provider] = page.value.nextOffset
+      })
+      if (selected.length && unavailableProviders.length === selected.length)
+        throw new ApiError(
+          503,
+          'CATALOG_UNAVAILABLE',
+          'Music catalogs are temporarily unavailable.',
+        )
+      const unique = new Map<string, Track>()
+      const ids = new Set<string>()
+      for (const item of items.sort(
+        (a, b) => relevance(b, query) - relevance(a, query),
+      )) {
+        const key = identity(item)
+        if (!ids.has(item.id) && !unique.has(key)) {
+          unique.set(key, item)
+          ids.add(item.id)
+        }
+      }
+      return {
+        items: [...unique.values()],
+        partial: unavailableProviders.length > 0,
+        unavailableProviders,
+        nextCursor: Object.keys(next).length
+          ? Buffer.from(JSON.stringify(next)).toString('base64url')
+          : null,
+      }
+    },
+    async details(
+      providerName: Track['provider'],
+      id: string,
+      signal: AbortSignal,
+    ) {
+      const provider = providers.find(
+        (p) => p.getProviderCapabilities().name === providerName,
+      )
+      if (!provider)
+        throw new ApiError(404, 'TRACK_NOT_FOUND', 'Recording not found.')
+      try {
+        const item = await cached(
+          provider,
+          ['track', id],
+          () => provider.getTrackDetails(id, signal),
+          signal,
+        )
+        if (item) return item
+      } catch {
+        signal.throwIfAborted()
+        throw new ApiError(
+          503,
+          'CATALOG_UNAVAILABLE',
+          'The recording catalog is temporarily unavailable.',
+        )
+      }
+      throw new ApiError(404, 'TRACK_NOT_FOUND', 'Recording not found.')
+    },
+  }
+}
+export type SearchService = ReturnType<typeof createSearch>

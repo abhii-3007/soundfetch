@@ -1,13 +1,19 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { Button, Dialog, EmptyState, StatusIndicator } from '@soundfetch/ui'
-import { api, active, type Job } from './api'
+import { api, active, pollingInterval, type Job } from './api'
 import { Artwork, Problem, Loading } from './Catalog'
+import { SaveFile } from './SaveFile'
 function Entry({ job }: { job: Job }) {
   const cache = useQueryClient()
-  const action = useMutation({
-    mutationFn: (name: 'retry' | 'cancel') => api.action(job.id, name),
-    onSuccess: async () => {
+  const cancel = useMutation({
+    mutationFn: () => api.cancel(job.id),
+    onSuccess: async (updated) => {
+      cache.setQueryData(['job', job.id], updated)
       await cache.invalidateQueries({ queryKey: ['history'] })
     },
   })
@@ -41,46 +47,91 @@ function Entry({ job }: { job: Job }) {
       >
         {job.status.toLowerCase()}
       </StatusIndicator>
-      {job.canRetry && (
-        <Button
-          disabled={action.isPending}
-          onClick={() => action.mutate('retry')}
+      {active(job) && (
+        <progress
+          aria-label="Download processing progress"
+          value={job.progress}
+          max={100}
+        />
+      )}
+      {['FAILED', 'EXPIRED', 'CANCELLED'].includes(job.status) && (
+        <a
+          href={
+            '/search?' +
+            new URLSearchParams({ q: job.title, artist: job.artist })
+          }
         >
-          Retry
-        </Button>
+          Find the recording again
+        </a>
       )}
       {job.canCancel && (
         <Button
           variant="secondary"
-          disabled={action.isPending}
-          onClick={() => action.mutate('cancel')}
+          loading={cancel.isPending}
+          onClick={() => cancel.mutate()}
         >
           Cancel
         </Button>
       )}
-      {job.status === 'COMPLETED' && job.file && (
-        <a download href={job.file}>
-          Save file
-        </a>
-      )}
-      {action.error && <p role="alert">{action.error.message}</p>}
+      {job.status === 'READY' && <SaveFile job={job} label="Save file" />}
+      <ClearHistory job={job} />
+      {cancel.error && <p role="alert">{cancel.error.message}</p>}
     </article>
   )
 }
-export function History() {
-  const q = useQuery({
-    queryKey: ['history'],
-    queryFn: ({ signal }) => api.history(signal),
-    refetchInterval: (q) => (q.state.data?.some(active) ? 2000 : false),
-  })
+function ClearHistory({ job }: { job?: Job }) {
+  const cache = useQueryClient()
   const [open, setOpen] = useState(false)
   const clear = useMutation({
-    mutationFn: api.clear,
+    mutationFn: () => api.clear(job?.id),
     onSuccess: async () => {
       setOpen(false)
-      await q.refetch()
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ['history'] }),
+        cache.invalidateQueries({ queryKey: job ? ['job', job.id] : ['job'] }),
+      ])
     },
   })
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button
+          variant="secondary"
+          aria-label={job ? 'Remove ' + job.title + ' from history' : undefined}
+        >
+          {job ? 'Remove' : 'Clear history'}
+        </Button>
+      }
+      title={job ? 'Remove this download?' : 'Clear download history?'}
+      description="This removes the selected entries, cancels any active jobs and blocks new file links. Files already saved to your device are kept."
+    >
+      <Button loading={clear.isPending} onClick={() => clear.mutate()}>
+        {job ? 'Confirm remove' : 'Confirm clear'}
+      </Button>
+      {clear.error && <p role="alert">{clear.error.message}</p>}
+    </Dialog>
+  )
+}
+export function History() {
+  const q = useInfiniteQuery({
+    queryKey: ['history'],
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => api.history(pageParam, signal),
+    getNextPageParam: (page) => page.nextCursor,
+    refetchInterval: ({ state }) =>
+      pollingInterval(
+        state.data?.pages.flatMap((page) => page.items),
+        state.error,
+        state.errorUpdateCount,
+      ),
+  })
+  const jobs = [
+    ...new Map(
+      q.data?.pages.flatMap((page) => page.items).map((job) => [job.id, job]),
+    ).values(),
+  ]
   return (
     <section className="downloads">
       <div className="section-kicker">
@@ -88,32 +139,44 @@ export function History() {
         Library
       </div>
       <h1>Downloads</h1>
-      {q.data?.length ? (
-        <Dialog
-          open={open}
-          onOpenChange={setOpen}
-          trigger={<Button variant="secondary">Clear history</Button>}
-          title="Clear download history?"
-          description="Remove past entries from your history. Files already saved to your device are kept."
-        >
-          <Button loading={clear.isPending} onClick={() => clear.mutate()}>
-            Confirm clear
-          </Button>
-          {clear.error && <p role="alert">{clear.error.message}</p>}
-        </Dialog>
-      ) : null}
-      {q.isPending ? (
-        <Loading />
-      ) : q.error ? (
-        <Problem error={q.error} retry={() => void q.refetch()} />
-      ) : q.data.length ? (
-        q.data.map((job) => <Entry key={job.id} job={job} />)
-      ) : (
-        <EmptyState
-          title="No downloads yet"
-          description="Authorized downloads will appear here."
-          action={<a href="/">Discover music</a>}
+      <p>
+        History is available in this browser until your anonymous session
+        expires.
+      </p>
+      {jobs.length > 0 && <ClearHistory />}
+      {q.error && (
+        <Problem
+          error={q.error}
+          retry={() =>
+            void (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch())
+          }
         />
+      )}
+      {q.isPending ? (
+        q.isPaused ? (
+          <p role="status">Connect to load download history.</p>
+        ) : (
+          <Loading />
+        )
+      ) : jobs.length ? (
+        jobs.map((job) => <Entry key={job.id} job={job} />)
+      ) : (
+        !q.error && (
+          <EmptyState
+            title="No downloads yet"
+            description="Authorized downloads will appear here."
+            action={<a href="/">Discover music</a>}
+          />
+        )
+      )}
+      {q.hasNextPage && !q.isFetchNextPageError && (
+        <Button
+          loading={q.isFetchingNextPage}
+          disabled={q.isFetching}
+          onClick={() => void q.fetchNextPage()}
+        >
+          Load more
+        </Button>
       )}
     </section>
   )

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../apps/api/src/app.js'
 import { readApiConfig } from '../apps/api/src/config.js'
 import { createHealthService } from '../apps/api/src/services/health.js'
+import { createSearch } from '../apps/api/src/services/search.js'
 
 const env = {
   DATABASE_URL: 'postgresql://localhost/test',
@@ -22,6 +23,7 @@ describe('API scaffold', () => {
           database: async () => true,
           redis: async () => true,
         }),
+        createSearch([], { get: async () => null, set: async () => {} }),
       ),
     ).listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -52,6 +54,19 @@ describe('API scaffold', () => {
       code: 'NOT_FOUND',
       message: 'Not found',
     })
+  })
+
+  it('rejects empty queries and excessive limits before contacting a provider', async () => {
+    await request(server).get('/api/v1/search?q=%20').expect(400)
+    await request(server)
+      .get('/api/v1/search?q=Bj%C3%B6rk&limit=99')
+      .expect(400)
+    await request(server)
+      .get('/api/v1/search?q=Bj%C3%B6rk&cursor=bogus')
+      .expect(400)
+    await request(server)
+      .get('/api/v1/search/suggestions?q=Bj%C3%B6rk')
+      .expect(503)
   })
 
   it('defaults to a loopback listener and rejects invalid ports', () => {

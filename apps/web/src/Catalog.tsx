@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import {
   Button,
+  Input,
   SearchInput,
   IconButton,
   Drawer,
@@ -17,7 +18,18 @@ import {
 } from '@soundfetch/ui'
 import { ArrowUpRight, Clipboard, Disc3, X } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
-import { api, identify, active, type Track, type Source } from './api'
+import spotifyLogo from './spotify-logo.svg'
+import { SaveFile } from './SaveFile'
+import {
+  api,
+  identify,
+  active,
+  pollingInterval,
+  deliverFile,
+  ApiError,
+  type Track,
+  type Source,
+} from './api'
 export function Artwork({
   src,
   large = false,
@@ -41,14 +53,27 @@ export function Artwork({
   )
 }
 export function Problem({ error, retry }: { error: Error; retry: () => void }) {
+  const unavailable =
+    error instanceof ApiError &&
+    [
+      'SPOTIFY_DISABLED',
+      'SPOTIFY_CREDENTIALS_MISSING',
+      'SPOTIFY_ACCESS_DENIED',
+    ].includes(error.code)
   return (
     <ErrorState
-      title="Service unavailable"
+      title={
+        error instanceof ApiError && error.status === 404
+          ? 'Not found'
+          : 'Service unavailable'
+      }
       description={error.message}
       action={
-        <Button variant="secondary" onClick={retry}>
-          Retry
-        </Button>
+        !unavailable && (
+          <Button variant="secondary" onClick={retry}>
+            Retry
+          </Button>
+        )
       }
     />
   )
@@ -66,10 +91,37 @@ export function Loading() {
     </div>
   )
 }
-export function SearchBox({ initial = '' }: { initial?: string }) {
+export function SearchBox({
+  initial = '',
+  initialArtist = '',
+  onSearch,
+}: {
+  initial?: string
+  initialArtist?: string
+  onSearch: (params: URLSearchParams) => void
+}) {
   const [value, setValue] = useState(initial),
     [message, setMessage] = useState('')
   const field = useRef<HTMLInputElement>(null)
+  const [artist, setArtist] = useState(initialArtist)
+  const [debounced, setDebounced] = useState('')
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value.trim()), 400)
+    return () => clearTimeout(timer)
+  }, [value])
+  const suggest =
+    editing &&
+    !artist &&
+    value.trim() === debounced &&
+    debounced.length >= 3 &&
+    debounced.length <= 200 &&
+    !/[:/]/.test(debounced)
+  const suggestions = useQuery({
+    queryKey: ['suggestions', suggest ? debounced : ''],
+    enabled: suggest,
+    queryFn: ({ signal }) => api.suggestions(debounced, signal),
+  })
   const reduced = useReducedMotion()
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -90,8 +142,19 @@ export function SearchBox({ initial = '' }: { initial?: string }) {
   }, [])
   function search(input: string) {
     try {
-      identify(input)
-      location.assign('/search?' + new URLSearchParams({ q: input.trim() }))
+      const params = new URLSearchParams()
+      const term = input.trim()
+      const performer = artist.trim()
+      if (!performer || term) {
+        const identified = identify(term)
+        if (performer && identified.type === 'spotify')
+          throw new Error('Remove the artist filter when using a Spotify link.')
+        params.set('q', term)
+      }
+      if (performer) params.set('artist', performer)
+      setEditing(false)
+      setMessage('')
+      onSearch(params)
     } catch (e) {
       setMessage((e as Error).message)
     }
@@ -99,10 +162,13 @@ export function SearchBox({ initial = '' }: { initial?: string }) {
   async function paste() {
     try {
       const text = await navigator.clipboard.readText()
-      if (text.length <= 200) setValue(text)
+      if (text.length <= 512) {
+        setValue(text)
+        setEditing(true)
+      }
       setMessage(
-        text.length > 200
-          ? 'Clipboard text exceeds the 200-character limit.'
+        text.length > 512
+          ? 'Clipboard text exceeds the 512-character limit.'
           : '',
       )
     } catch {
@@ -129,10 +195,11 @@ export function SearchBox({ initial = '' }: { initial?: string }) {
           ref={field}
           label="Song name or Spotify track link"
           hideLabel
-          maxLength={200}
+          maxLength={512}
           value={value}
           placeholder="Song name or Spotify track link"
           onChange={(e) => {
+            setEditing(true)
             setValue(e.target.value)
             setMessage('')
           }}
@@ -155,97 +222,256 @@ export function SearchBox({ initial = '' }: { initial?: string }) {
         <Button type="submit">
           Search <ArrowUpRight size={16} />
         </Button>
+        <Input
+          className="artist-filter"
+          label="Artist filter"
+          hideLabel
+          placeholder="Artist filter (optional)"
+          value={artist}
+          maxLength={200}
+          onChange={(event) => setArtist(event.target.value)}
+        />
       </motion.form>
+      {suggest && suggestions.data?.items.length ? (
+        <ul aria-label="Search suggestions" className="suggestions">
+          {suggestions.data.items.map((item) => (
+            <li key={item.id}>
+              <button type="button" onClick={() => search(item.title)}>
+                {item.title} · {item.artist}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {message && <p role="alert">{message}</p>}
       <div className="suggestions">
-        <span>Try a search</span>
-        {['Acoustic sessions', 'Live recordings', 'Piano solos'].map((q) => (
-          <button key={q} onClick={() => search(q)}>
-            {q}
-          </button>
-        ))}
+        <span>Title, artist or Spotify track link</span>
         <kbd>Ctrl / ⌘ K</kbd>
       </div>
     </section>
   )
 }
-function SourceActions({ track, source }: { track: Track; source: Source }) {
-  const [quality, setQuality] = useState(source.qualities[0]),
-    [previewError, setPreviewError] = useState(false)
+let currentPreview: HTMLAudioElement | null = null
+
+function Preview({ path, name }: { path: string; name: string }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const node = audio.current!
+    node.src = path
+    return () => {
+      if (currentPreview === node) currentPreview = null
+      node.pause()
+      node.removeAttribute('src')
+      node.load()
+    }
+  }, [path, attempt])
+  return (
+    <>
+      <audio
+        key={attempt}
+        ref={audio}
+        controls
+        preload="none"
+        aria-label={'Preview from ' + name}
+        onPlay={(event) => {
+          if (currentPreview !== event.currentTarget) currentPreview?.pause()
+          currentPreview = event.currentTarget
+        }}
+        onError={() => setFailed(true)}
+      />
+      {failed && (
+        <p role="alert">
+          Preview could not play. The audio may be unavailable or unsupported.{' '}
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setFailed(false)
+              setAttempt(attempt + 1)
+            }}
+          >
+            Retry preview
+          </Button>
+        </p>
+      )}
+    </>
+  )
+}
+
+function SourceActions({
+  track,
+  source,
+  jobsAvailable,
+}: {
+  track: Track
+  source: Source
+  jobsAvailable: boolean
+}) {
+  const [quality, setQuality] = useState<number | undefined>(
+    source.qualities[0],
+  )
+  const [confirmed, setConfirmed] = useState(false)
+  const requestKey = useRef<{ quality: number; key: string } | null>(null)
+  const requesting = useRef(false)
+  const isOwned = source.id.startsWith('owned_')
+  const playable = source.preview
   const cache = useQueryClient()
   const create = useMutation({
-    mutationFn: () => api.create(track.id, source.id, quality!),
+    mutationFn: () => {
+      const selected = quality ?? 128
+      if (requestKey.current?.quality !== selected)
+        requestKey.current = { quality: selected, key: crypto.randomUUID() }
+      return api.create(
+        track.id,
+        source.id,
+        selected,
+        requestKey.current.key,
+        confirmed,
+      )
+    },
     onSuccess: (job) => {
       cache.setQueryData(['job', job.id], job)
       void cache.invalidateQueries({ queryKey: ['history'] })
     },
+    onSettled: () => {
+      requesting.current = false
+    },
   })
+  const direct = useMutation({
+    mutationFn: () => api.directDownload(track.id, source.id, confirmed),
+    onSuccess: deliverFile,
+  })
+  const jobId = create.data?.id
   const job = useQuery({
-    queryKey: ['job', create.data?.id],
-    enabled: !!create.data,
-    queryFn: ({ signal }) => api.job(create.data!.id, signal),
-    refetchInterval: (q) =>
-      q.state.data && active(q.state.data) ? 2000 : false,
+    queryKey: ['job', jobId],
+    enabled: !!jobId,
+    queryFn: ({ signal }) => api.job(jobId!, signal),
+    refetchInterval: ({ state }) =>
+      pollingInterval(state.data, state.error, state.errorUpdateCount),
   })
+  const terminal =
+    job.data && ['FAILED', 'EXPIRED', 'CANCELLED'].includes(job.data.status)
+  const blocked = !!source.confirmationRequired && !confirmed
+  const canDownload =
+    source.downloadAllowed &&
+    (isOwned
+      ? !!source.canProcess && jobsAvailable
+      : source.id.startsWith('jamendo_'))
+  const locked = create.isPending || (!!create.data && !terminal)
   return (
     <div className="source">
       <h3>{source.name}</h3>
-      {source.preview && (
-        <>
-          <audio
-            controls
-            preload="none"
-            aria-label={'Preview from ' + source.name}
-            src={source.preview}
-            onError={() => setPreviewError(true)}
-          />
-          {previewError && <p role="alert">Preview unavailable.</p>}
-        </>
+      <p>
+        {source.title} · {source.artist} · {source.album ?? 'Album unavailable'}{' '}
+        · {source.version ?? 'Version unspecified'} ·{' '}
+        {duration(source.durationMs)}
+      </p>
+      {!source.sourceUrl.startsWith('/') && (
+        <a href={source.sourceUrl} rel="noreferrer">
+          View source
+        </a>
       )}
-      {source.downloadAllowed && quality !== undefined ? (
+      <p>
+        {source.attribution} {source.license && '· ' + source.license}
+      </p>
+      <p>
+        {source.match === 'high-confidence'
+          ? 'High-confidence match'
+          : 'Possible match'}
+      </p>
+      {playable ? (
+        <Preview path={playable} name={source.name} />
+      ) : (
+        <p>Preview unavailable for this source.</p>
+      )}
+      {canDownload ? (
         <>
-          <label>
-            MP3 quality{' '}
-            <select
-              value={quality}
-              onChange={(e) => setQuality(Number(e.target.value))}
+          {source.confirmationRequired && (
+            <label>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={locked || direct.isPending}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />{' '}
+              This is the recording I want
+            </label>
+          )}
+          {isOwned && source.qualities.length > 0 && (
+            <label>
+              MP3 quality{' '}
+              <select
+                value={quality}
+                disabled={locked}
+                onChange={(event) => setQuality(Number(event.target.value))}
+              >
+                {source.qualities.map((bitrate) => (
+                  <option key={bitrate} value={bitrate}>
+                    {bitrate} kbps
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {isOwned ? (
+            <Button
+              loading={create.isPending}
+              disabled={blocked || locked}
+              onClick={() => {
+                if (requesting.current) return
+                requesting.current = true
+                if (terminal) requestKey.current = null
+                create.mutate()
+              }}
             >
-              {source.qualities.map((q) => (
-                <option key={q} value={q}>
-                  {q} kbps
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            loading={create.isPending}
-            disabled={!!create.data}
-            onClick={() => create.mutate()}
-          >
-            Request MP3
-          </Button>
+              {create.error || terminal ? 'Request MP3 again' : 'Request MP3'}
+            </Button>
+          ) : (
+            <Button
+              disabled={blocked}
+              loading={direct.isPending}
+              onClick={() => direct.mutate()}
+            >
+              Download original {source.format.toUpperCase()}
+            </Button>
+          )}
         </>
       ) : (
-        <p>Download unavailable</p>
+        <p>
+          {source.downloadAllowed && source.canProcess && isOwned
+            ? 'The download service is disabled in this deployment.'
+            : 'This source does not currently allow MP3 delivery.'}
+        </p>
       )}
-      {create.error && <p role="alert">{create.error.message}</p>}
+      {(create.error ?? direct.error) && (
+        <p role="alert">{(create.error ?? direct.error)?.message}</p>
+      )}
       {job.error && (
         <Problem error={job.error} retry={() => void job.refetch()} />
       )}
       {job.data && (
-        <div role="status">
-          <StatusIndicator>{job.data.status}</StatusIndicator> ·{' '}
+        <>
+          <div role="status">
+            <StatusIndicator>{job.data.status}</StatusIndicator>{' '}
+            {active(job.data) && (
+              <progress
+                aria-label="Download processing progress"
+                value={job.data.progress}
+                max={100}
+              />
+            )}
+          </div>
           <a href="/downloads">View downloads</a>
-          {job.data.status === 'COMPLETED' && job.data.file && (
-            <a download href={job.data.file}>
-              Save MP3
-            </a>
+          {job.data.status === 'READY' && (
+            <SaveFile job={job.data} label="Save MP3" />
           )}
-        </div>
+        </>
       )}
     </div>
   )
 }
+
 function Details({ track }: { track: Track }) {
   const q = useQuery({
     queryKey: ['sources', track.id],
@@ -259,6 +485,17 @@ function Details({ track }: { track: Track }) {
       transition={{ duration: 0.18 }}
     >
       <Artwork large src={track.artwork} />
+      {!track.sourceUrl.startsWith('/') && (
+        <p>
+          <a href={track.sourceUrl} rel="noreferrer">
+            View recording on {track.attribution}
+          </a>
+        </p>
+      )}
+      {track.featuredArtists.length > 0 && (
+        <p>Featuring {track.featuredArtists.join(', ')}</p>
+      )}
+      {track.releaseDate && <p>Released {track.releaseDate}</p>}
       <p>
         {track.album ?? 'Album unavailable'} · {duration(track.durationMs)}
       </p>
@@ -266,35 +503,141 @@ function Details({ track }: { track: Track }) {
         {track.version ?? 'Version unspecified'} · {track.attribution}
       </p>
       <h3>Authorized sources</h3>
+      {q.data?.partial && (
+        <p role="status">Some audio catalogs are temporarily unavailable.</p>
+      )}
       {q.isPending ? (
         <Loading />
       ) : q.error ? (
         <Problem error={q.error} retry={() => void q.refetch()} />
-      ) : q.data.length ? (
-        q.data.map((s) => <SourceActions key={s.id} source={s} track={track} />)
+      ) : q.data.items.length ? (
+        q.data.items.map((s) => (
+          <SourceActions
+            key={s.id}
+            source={s}
+            track={track}
+            jobsAvailable={q.data.jobsAvailable}
+          />
+        ))
       ) : (
         <p>No authorized sources available.</p>
       )}
     </motion.div>
   )
 }
-function duration(ms: number) {
+function duration(ms: number | null) {
+  if (ms === null) return 'Unknown duration'
   const seconds = Math.floor(ms / 1000)
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
-export function Results({ input }: { input: string }) {
-  const q = useInfiniteQuery({
-    queryKey: ['search', input],
-    initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => api.search(input, pageParam, signal),
-    getNextPageParam: (page) => page.nextCursor,
+function SpotifyResult({ url }: { url: string }) {
+  const q = useQuery({
+    queryKey: ['spotify-identification', url],
+    queryFn: ({ signal }) => api.resolveSpotify(url, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
-  const tracks = q.data?.pages.flatMap((p) => p.items) ?? []
   return (
     <section>
-      <h2>Results for “{input}”</h2>
-      {q.isPending ? (
+      <h2>Spotify track identification</h2>
+      {q.isPaused ? (
+        <p role="status">Connect to identify this recording.</p>
+      ) : q.isPending ? (
         <Loading />
+      ) : q.error ? (
+        <Problem error={q.error} retry={() => void q.refetch()} />
+      ) : (
+        <article className="spotify-recording">
+          {q.data.artwork && (
+            <img
+              className="spotify-cover"
+              width="160"
+              height="160"
+              src={q.data.artwork}
+              alt=""
+            />
+          )}
+          <div>
+            <a
+              className="spotify-attribution"
+              href={q.data.attribution.url}
+              rel="noreferrer"
+              aria-label="Open track on Spotify"
+            >
+              <img src={spotifyLogo} alt="Spotify" width="92" height="25" />
+            </a>
+            <h3>
+              {q.data.title}{' '}
+              {q.data.explicit && (
+                <small aria-label="Explicit content">[E]</small>
+              )}
+            </h3>
+            <p>
+              {q.data.artist} · {q.data.album} · {duration(q.data.durationMs)}
+            </p>
+            <p>Spotify identification provides metadata only.</p>
+          </div>
+        </article>
+      )}
+      <p>
+        <a href="/search">Start a separate catalog search</a> by entering a
+        title or artist yourself.
+      </p>
+    </section>
+  )
+}
+export function SearchResults({
+  input,
+  artist,
+}: {
+  input: string
+  artist: string
+}) {
+  try {
+    const search = input.trim() ? identify(input) : null
+    if (artist.trim().length > 200 || /\p{Cc}/u.test(artist))
+      throw new Error('Enter an artist name of up to 200 characters.')
+    if (search?.type === 'spotify') {
+      if (artist.trim())
+        throw new Error('Remove the artist filter when using a Spotify link.')
+      return <SpotifyResult url={search.q} />
+    }
+    if (!search && !artist.trim())
+      throw new Error('Enter a song name or artist.')
+    return <Results input={search?.q ?? ''} artist={artist.trim()} />
+  } catch (error) {
+    return <p role="alert">{(error as Error).message}</p>
+  }
+}
+function Results({ input, artist = '' }: { input: string; artist?: string }) {
+  const q = useInfiniteQuery({
+    queryKey: ['search', input, artist],
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
+      api.search(input, pageParam, signal, artist),
+    getNextPageParam: (page) => page.nextCursor,
+  })
+  const tracks = [
+    ...new Map(
+      q.data?.pages.flatMap((p) => p.items).map((track) => [track.id, track]),
+    ).values(),
+  ]
+  return (
+    <section>
+      <h2>Results for “{[input, artist].filter(Boolean).join(' · ')}”</h2>
+      {q.data?.pages.some((page) => page.partial) && (
+        <p role="status">
+          Some catalogs are unavailable. Showing available results.{' '}
+          <Button variant="quiet" onClick={() => void q.refetch()}>
+            Retry catalogs
+          </Button>
+        </p>
+      )}
+      {q.isPaused && <p role="status">Connect to fetch catalog results.</p>}
+      {q.isPending ? (
+        !q.isPaused && <Loading />
       ) : (
         <>
           {tracks.map((t) => (

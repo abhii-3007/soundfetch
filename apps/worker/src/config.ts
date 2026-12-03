@@ -14,6 +14,15 @@ const workerEnv = z
     AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
     AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     FFMPEG_PATH: z.string().trim().min(1).default('ffmpeg'),
+    FFPROBE_PATH: z.string().trim().min(1).default('ffprobe'),
+    MEDIA_LAUNCHER: z.string().trim().min(1).optional(),
+    MEDIA_TEMP_ROOT: z.string().trim().min(1).optional(),
+    OWNED_AUDIO_ROOT: z.string().trim().min(1).optional(),
+    REDIS_NAMESPACE: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .default('soundfetch-dev'),
+    S3_PUBLIC_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
   })
   .refine(
     (env) =>

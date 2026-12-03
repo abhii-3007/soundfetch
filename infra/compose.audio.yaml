@@ -1,0 +1,49 @@
+services:
+  postgres:
+    networks: [default, audio-private]
+  redis:
+    networks: [default, audio-private]
+  object-storage:
+    networks: [default, audio-private]
+  audio-worker:
+    build:
+      context: ..
+      dockerfile: infra/worker.Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: '1000:1000'
+    mem_limit: 1800m
+    cpus: 2
+    pids_limit: 96
+    stop_grace_period: 125s
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+    volumes:
+      - type: bind
+        source: ${OWNED_AUDIO_ROOT:?Set OWNED_AUDIO_ROOT to the licensed catalog directory}
+        target: /licensed
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [audio-private]
+    environment:
+      DATABASE_URL: ${AUDIO_WORKER_DATABASE_URL:?Set AUDIO_WORKER_DATABASE_URL}
+      REDIS_URL: redis://redis:6379
+      REDIS_NAMESPACE: ${REDIS_NAMESPACE:-soundfetch-dev}
+      S3_ENDPOINT: http://object-storage:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      OWNED_AUDIO_ROOT: /licensed
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      object-storage: { condition: service_healthy }
+
+networks:
+  audio-private:
+    internal: true

@@ -24,7 +24,8 @@
     "infra:down": "docker compose --env-file infra/.env -f infra/compose.yaml down",
     "infra:config": "docker compose --env-file infra/.env -f infra/compose.yaml config --quiet",
     "db:migrate": "pnpm --filter @soundfetch/api exec prisma migrate deploy",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:pipeline": "vitest run --config vitest.pipeline.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

@@ -6,7 +6,27 @@ import { errorHandler } from './middleware/errors.js'
 import { apiRoutes } from './routes/index.js'
 import type { HealthService } from './services/health.js'
 import { ApiError } from './utilities/errors.js'
-export function createApp(config: ApiConfig, health: HealthService) {
+import { searchRoutes } from './routes/search.js'
+import type { SearchService } from './services/search.js'
+import { spotifyRoutes } from './routes/spotify.js'
+import type { SpotifyClient } from './providers/spotify.js'
+import { audioSourceRoutes } from './routes/audio-sources.js'
+import type { AudioSourceService } from './services/audio-sources.js'
+import { downloadRoutes } from './routes/downloads.js'
+import type { Downloads } from './services/downloads.js'
+import type { Sessions } from './services/sessions.js'
+export function createApp(
+  config: ApiConfig,
+  health: HealthService,
+  search?: SearchService,
+  spotify?: SpotifyClient,
+  audio?: AudioSourceService,
+  downloads?: {
+    service: Downloads
+    sessions: Sessions
+    allowSession: (key: string) => Promise<boolean>
+  },
+) {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', false)
@@ -24,6 +44,27 @@ export function createApp(config: ApiConfig, health: HealthService) {
     response.json({ status: 'ok' })
   })
   app.use('/api/v1', apiRoutes(health))
+  app.use('/api/v1', spotifyRoutes(config, spotify))
+  if (search) app.use('/api/v1', searchRoutes(search))
+  if (audio)
+    app.use(
+      '/api/v1',
+      audioSourceRoutes(
+        audio,
+        !downloads && config.NODE_ENV !== 'production',
+        !!downloads,
+      ),
+    )
+  if (downloads)
+    app.use(
+      '/api/v1',
+      downloadRoutes(
+        config,
+        downloads.service,
+        downloads.sessions,
+        downloads.allowSession,
+      ),
+    )
   app.use((_request, _response, next) =>
     next(new ApiError(404, 'NOT_FOUND', 'Not found')),
   )

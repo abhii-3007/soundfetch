@@ -1,8 +1,8 @@
 ﻿import { Compass, ArrowDownToLine, ShieldCheck } from 'lucide-react'
 import { SoundMark } from '@soundfetch/ui'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { SearchBox, Results } from './Catalog'
+import { SearchBox, SearchResults } from './Catalog'
 import { History } from './History'
 import { pages, Support, type SupportPath } from './Support'
 function RecordArt() {
@@ -20,8 +20,29 @@ function RecordArt() {
   )
 }
 export function App() {
-  const path = location.pathname.replace(/\/$/, '') || '/'
-  const input = new URLSearchParams(location.search).get('q') ?? ''
+  const [route, setRoute] = useState(() => new URL(location.href))
+  const path = route.pathname.replace(/\/$/, '') || '/'
+  const input = route.searchParams.get('q') ?? ''
+  const artist = route.searchParams.get('artist') ?? ''
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const navigateBack = () => setRoute(new URL(location.href))
+    const onConnectionChange = () => setOnline(navigator.onLine)
+    window.addEventListener('popstate', navigateBack)
+    window.addEventListener('online', onConnectionChange)
+    window.addEventListener('offline', onConnectionChange)
+    return () => {
+      window.removeEventListener('popstate', navigateBack)
+      window.removeEventListener('online', onConnectionChange)
+      window.removeEventListener('offline', onConnectionChange)
+    }
+  }, [])
+  function search(params: URLSearchParams) {
+    const target = '/search' + (params.size ? '?' + params : '')
+    if (target !== location.pathname + location.search)
+      history.pushState(null, '', target)
+    setRoute(new URL(location.href))
+  }
   const reduced = useReducedMotion()
   useEffect(() => {
     const name =
@@ -70,6 +91,11 @@ export function App() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18 }}
       >
+        {!online && (
+          <p role="status">
+            You’re offline. Live updates will resume when you reconnect.
+          </p>
+        )}
         {path === '/' ? (
           <>
             <section className="cover">
@@ -87,7 +113,7 @@ export function App() {
               </div>
               <RecordArt />
             </section>
-            <SearchBox />
+            <SearchBox onSearch={search} />
             <section className="rights-note">
               <ShieldCheck />
               <div>
@@ -103,8 +129,15 @@ export function App() {
         ) : path === '/search' ? (
           <>
             <h1 className="page-title">Search</h1>
-            <SearchBox initial={input} />
-            {input && <Results input={input} />}
+            <SearchBox
+              key={route.search}
+              initial={input}
+              initialArtist={artist}
+              onSearch={search}
+            />
+            {(input || artist) && (
+              <SearchResults key={route.search} input={input} artist={artist} />
+            )}
           </>
         ) : path === '/downloads' ? (
           <History />

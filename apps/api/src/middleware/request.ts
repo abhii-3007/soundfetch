@@ -46,7 +46,21 @@ export function cors(config: ApiConfig): RequestHandler {
         .set('Access-Control-Allow-Origin', origin)
         .set('Access-Control-Expose-Headers', 'X-Request-ID')
     if (request.method === 'OPTIONS') {
+      if (
+        /^\/api\/v1\/(?:sessions|downloads|history)(?:\/|$)/i.test(request.path)
+      ) {
+        next(
+          new ApiError(
+            403,
+            'PREFLIGHT_DENIED',
+            'Session routes require a same-origin client.',
+          ),
+        )
+        return
+      }
       const method = request.header('Access-Control-Request-Method')
+      const methods =
+        request.path === '/api/v1/tracks/resolve' ? ['POST'] : ['GET', 'HEAD']
       const headers = (request.header('Access-Control-Request-Headers') ?? '')
         .split(',')
         .map((v) => v.trim().toLowerCase())
@@ -54,15 +68,21 @@ export function cors(config: ApiConfig): RequestHandler {
       if (
         !origin ||
         !method ||
-        !['GET', 'HEAD'].includes(method) ||
-        headers.some((v) => !['content-type', 'authorization'].includes(v))
+        !methods.includes(method) ||
+        headers.some(
+          (v) =>
+            !['content-type', 'authorization', 'idempotency-key'].includes(v),
+        )
       ) {
         next(new ApiError(403, 'PREFLIGHT_DENIED', 'Preflight is not allowed'))
         return
       }
       response
-        .set('Access-Control-Allow-Methods', 'GET, HEAD')
-        .set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        .set('Access-Control-Allow-Methods', methods.join(', '))
+        .set(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, Idempotency-Key',
+        )
         .status(204)
         .end()
       return

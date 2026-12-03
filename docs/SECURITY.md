@@ -6,6 +6,12 @@ The scaffold binds the web and API to loopback by default, publishes development
 
 Database connection strings, Redis credentials, provider client secrets and OAuth tokens, storage access keys, and signing material belong in server configuration or a secret manager. Restrict access by service identity, rotate secrets, and keep values out of application logs, CI logs, frontend environment variables, and compiled assets. Presigned URLs, user-linked searches, rights records, and job history also deserve access and retention controls. Track the minimum evidence needed to account for each delivery.
 
+## Session and administrative boundaries
+
+Anonymous browser sessions authorize only that session's download and history records. Cookies are host-only, HttpOnly and SameSite=Lax, with a Secure production prefix. Cookie-authenticated writes require an exact same-origin request and a custom CSRF header. Reverse proxies must preserve Host and avoid logging credentials or signed URLs. [API configuration and retention](API.md#download-history)
+
+Administrative operations have no anonymous route. Any future administrative interface must require an approved identity provider, MFA, server-enforced roles with least privilege, and separate audited authorization for rights changes and operational access.
+
 ## Controls required before enabling downloads
 
 1. Authenticate job creation, job status, and artifact delivery. Authorize each resource against the current user and rights state. Use bounded requests, rate limits, and per-user processing quotas.

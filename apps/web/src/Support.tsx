@@ -1,6 +1,3 @@
-import { useMutation } from '@tanstack/react-query'
-import { Button, Input } from '@soundfetch/ui'
-import { api } from './api'
 export const pages = {
   '/about': 'About',
   '/faq': 'FAQ',
@@ -10,64 +7,14 @@ export const pages = {
 } as const
 export type SupportPath = keyof typeof pages
 function Reporting() {
-  const report = useMutation({ mutationFn: api.report })
   return (
     <>
-      <p>
-        Identify the recording and the specific source when reporting a rights
-        issue. Include your relationship to the rights holder and evidence
-        supporting your request.
-      </p>
       <h2>Report a recording</h2>
-      {report.data ? (
-        <p role="status">Report received. Reference {report.data.id}.</p>
-      ) : (
-        <form
-          className="report-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const fields = new FormData(e.currentTarget)
-            report.mutate({
-              contact: String(fields.get('contact')),
-              recording: String(fields.get('recording')),
-              details: String(fields.get('details')),
-            })
-          }}
-        >
-          <Input
-            label="Contact email"
-            name="contact"
-            type="email"
-            required
-            maxLength={254}
-          />
-          <Input
-            label="Recording title or source ID"
-            name="recording"
-            required
-            maxLength={200}
-          />
-          <label htmlFor="details">
-            Rights affected and supporting evidence
-          </label>
-          <textarea
-            id="details"
-            className="sf-input"
-            name="details"
-            rows={5}
-            required
-            maxLength={4000}
-          />
-          <Button type="submit" loading={report.isPending}>
-            Submit report
-          </Button>
-          {report.error && (
-            <p role="alert">
-              Report could not be submitted. Your entries are still here.
-            </p>
-          )}
-        </form>
-      )}
+      <p>
+        Online rights reporting is unavailable in this deployment. Keep the
+        recording title, source link, and evidence of your rights for your
+        report.
+      </p>
     </>
   )
 }
@@ -106,7 +53,7 @@ export function Support({ path }: { path: SupportPath }) {
           ],
           [
             'Why is a service unavailable?',
-            'The catalog or download service may be offline or awaiting integration. Retry later.',
+            'Provider access and download availability depend on this deployment. If the service is temporarily offline, retry after reconnecting.',
           ],
         ].map(([q, a]) => (
           <details key={q}>
@@ -119,15 +66,37 @@ export function Support({ path }: { path: SupportPath }) {
           <p>Privacy policy template · Draft for operator review</p>
           <h2>Information and purpose</h2>
           <p>
-            [Operator] processes search requests, session identifiers and
-            download records to identify recordings, enforce permissions and
-            deliver files. Describe the deployed services, processors and lawful
-            bases here.
+            SoundFetch sets an HttpOnly cookie when you request a processed
+            download. The service stores a hash of the cookie credential, its
+            expiration, and the recording, permission reference and job state
+            needed to process downloads and enforce quotas. History is tied to
+            this browser profile. It is shared between tabs on the same site and
+            does not sync across browsers or devices.
+          </p>
+          <p>
+            Enabled catalog providers receive the queries needed to return
+            results. MusicBrainz results can be cached for 15 minutes. Spotify
+            identification sends the track identifier to Spotify when enabled.
+            SoundFetch does not save a per-user search history or collect a
+            browser fingerprint. Session rate limiting uses short-lived, keyed
+            network-address counters in Redis. API logs record operational
+            details such as request IDs, timing and error codes.
           </p>
           <h2>Retention and requests</h2>
           <p>
-            Specify retention periods, deletion procedures, applicable rights
-            and a monitored privacy contact before publication.
+            Sessions expire after 24 hours by default. The operator may
+            configure a shorter or longer duration, up to seven days. Removing
+            history hides the entries immediately, cancels active jobs and
+            blocks new file links. The worker removes temporary copies and
+            purges the expired session and its job records. Removed jobs may be
+            held until their 24-hour quota window closes or the session expires,
+            whichever comes first. A file link already issued can remain usable
+            for up to 30 seconds. Files you saved stay on your device.
+          </p>
+          <p>
+            [Operator] must publish its identity, processors, legal bases, log
+            and backup retention, applicable rights, and a monitored privacy
+            contact before launch.
           </p>
         </>
       )}
