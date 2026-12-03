@@ -9,6 +9,24 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: soundfetch
+          POSTGRES_DB: soundfetch_test
+          POSTGRES_PASSWORD: ci-test-placeholder
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -U soundfetch -d soundfetch_test" --health-interval 5s --health-timeout 3s --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://soundfetch:ci-test-placeholder@127.0.0.1:5432/soundfetch_test
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -22,4 +40,6 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
       - run: pnpm db:validate
+      - run: pnpm db:migrate
+      - run: pnpm test:integration
       - run: docker compose --env-file infra/.env.example -f infra/compose.yaml config --quiet

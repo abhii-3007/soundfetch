@@ -44,7 +44,7 @@ Compose publishes only the local PostgreSQL port 5432, Redis port 6379, and S3 p
 
 If a port is in use, set `POSTGRES_HOST_PORT`, `REDIS_HOST_PORT`, or `S3_HOST_PORT` in `infra/.env` and update the corresponding app connection URL.
 
-The API's runtime settings are `API_HOST` and `API_PORT`. `DATABASE_URL` is optional for offline Prisma schema validation. The worker check requires `DATABASE_URL`, `REDIS_URL`, `S3_REGION`, and `S3_BUCKET`. `S3_ENDPOINT` is optional for AWS deployments. Supply both AWS credentials for local storage or omit both when using a credential chain. `FFMPEG_PATH` defaults to `ffmpeg`. Vite has no required environment settings. Its `SOUNDFETCH_PUBLIC_` prefix is reserved for deliberately public settings.
+The API requires `DATABASE_URL` and `REDIS_URL`. See [API configuration and endpoints](docs/API.md) for all settings. `DATABASE_URL` remains optional for offline Prisma schema validation. The worker check requires `DATABASE_URL`, `REDIS_URL`, `S3_REGION`, and `S3_BUCKET`. `S3_ENDPOINT` is optional for AWS deployments. Supply both AWS credentials for local storage or omit both when using a credential chain. `FFMPEG_PATH` defaults to `ffmpeg`. Vite has no required environment settings. Its `SOUNDFETCH_PUBLIC_` prefix is reserved for deliberately public settings.
 
 ## Verification
 
@@ -58,6 +58,8 @@ docker compose --env-file infra/.env.example -f infra/compose.yaml config --quie
 `pnpm check` checks formatting, lint, types, Vitest/Supertest tests, production builds, and the Playwright smoke test against the built web app. `pnpm test:e2e` expects a completed web build.
 
 ## Design and compliance
+
+Run `pnpm --filter @soundfetch/web dev` and open `/design-system` for the development component showcase. Import React components from `@soundfetch/ui` and its theme from `@soundfetch/ui/styles.css` after Tailwind. Card artwork accepts intrinsic dimensions, and skeletons accept explicit sizes so loading content can reserve its final space.
 
 - [Architecture and external dependencies](docs/ARCHITECTURE.md)
 - [Security requirements](docs/SECURITY.md)

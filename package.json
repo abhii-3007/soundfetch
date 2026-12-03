@@ -22,14 +22,19 @@
     "worker:check": "pnpm --filter @soundfetch/worker run config:check",
     "infra:up": "docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait",
     "infra:down": "docker compose --env-file infra/.env -f infra/compose.yaml down",
-    "infra:config": "docker compose --env-file infra/.env -f infra/compose.yaml config --quiet"
+    "infra:config": "docker compose --env-file infra/.env -f infra/compose.yaml config --quiet",
+    "db:migrate": "pnpm --filter @soundfetch/api exec prisma migrate deploy",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.2",
+    "@types/express": "5.0.6",
     "@types/node": "24.19.4",
     "@types/supertest": "7.2.1",
     "eslint": "10.16.0",
+    "express": "5.3.0",
     "prettier": "3.10.1",
     "supertest": "7.3.2",
     "typescript": "5.9.3",

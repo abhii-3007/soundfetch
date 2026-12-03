@@ -7,6 +7,6 @@ test('renders the SoundFetch shell and its current availability', async ({
   await expect(page).toHaveTitle('SoundFetch')
   await expect(page.getByRole('heading', { name: 'SoundFetch' })).toBeVisible()
   await expect(
-    page.getByText('Music discovery and downloads are not available yet.'),
+    page.getByRole('heading', { name: 'Authorized downloads' }),
   ).toBeVisible()
 })

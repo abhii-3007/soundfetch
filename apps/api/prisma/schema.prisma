@@ -6,3 +6,152 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum JobStatus {
+  QUEUED
+  AUTHORIZING
+  FETCHING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REVOKED
+}
+
+model Session {
+  id        String            @id @default(uuid()) @db.Uuid
+  tokenHash String            @unique @db.Char(64)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  expiresAt DateTime
+  jobs      DownloadJob[]
+  history   DownloadHistory[]
+  quotas    UsageQuota[]
+
+  @@index([expiresAt])
+}
+
+model CatalogTrack {
+  id               String        @id @default(uuid()) @db.Uuid
+  provider         String        @db.VarChar(80)
+  providerTrackId  String        @db.VarChar(200)
+  title            String        @db.VarChar(500)
+  artist           String        @db.VarChar(500)
+  recordingVersion String?       @db.VarChar(200)
+  durationMs       Int
+  isrc             String?       @db.VarChar(12)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  sources          AudioSource[]
+
+  @@unique([provider, providerTrackId])
+  @@index([isrc])
+  @@index([artist, title])
+}
+
+model AudioSource {
+  id              String             @id @default(uuid()) @db.Uuid
+  trackId         String             @db.Uuid
+  track           CatalogTrack       @relation(fields: [trackId], references: [id], onDelete: Restrict)
+  provider        String             @db.VarChar(80)
+  providerAssetId String             @db.VarChar(200)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  licenses        SourceLicense[]
+  jobs            DownloadJob[]
+  revocations     RightsRevocation[]
+
+  @@unique([provider, providerAssetId])
+  @@index([trackId])
+}
+
+model SourceLicense {
+  id                  String             @id @default(uuid()) @db.Uuid
+  sourceId            String             @db.Uuid
+  source              AudioSource        @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  licenseReference    String             @db.VarChar(500)
+  provenanceReference String             @db.VarChar(500)
+  termsVersion        String             @db.VarChar(100)
+  reviewedBy          String             @db.VarChar(200)
+  reviewedAt          DateTime
+  validFrom           DateTime
+  validUntil          DateTime
+  territories         String[]
+  permitsDownload     Boolean            @default(false)
+  permitsTranscode    Boolean            @default(false)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  jobs                DownloadJob[]
+  revocations         RightsRevocation[]
+
+  @@unique([id, sourceId])
+  @@index([sourceId, validUntil])
+}
+
+model DownloadJob {
+  id             String            @id @default(uuid()) @db.Uuid
+  sessionId      String            @db.Uuid
+  session        Session           @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  sourceId       String            @db.Uuid
+  source         AudioSource       @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  licenseId      String            @db.Uuid
+  license        SourceLicense     @relation(fields: [licenseId, sourceId], references: [id, sourceId], onDelete: Restrict)
+  idempotencyKey String            @db.VarChar(100)
+  status         JobStatus         @default(QUEUED)
+  failureCode    String?           @db.VarChar(100)
+  objectKey      String?           @unique @db.VarChar(500)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  completedAt    DateTime?
+  history        DownloadHistory[]
+
+  @@unique([sessionId, idempotencyKey])
+  @@unique([id, sessionId])
+  @@index([sessionId, createdAt])
+  @@index([status, createdAt])
+  @@index([sourceId])
+  @@index([licenseId, sourceId])
+}
+
+model DownloadHistory {
+  id          String      @id @default(uuid()) @db.Uuid
+  jobId       String      @db.Uuid
+  sessionId   String      @db.Uuid
+  job         DownloadJob @relation(fields: [jobId, sessionId], references: [id, sessionId], onDelete: Restrict)
+  session     Session     @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  deliveredAt DateTime    @default(now())
+
+  @@index([sessionId, deliveredAt])
+  @@index([jobId, sessionId])
+}
+
+model UsageQuota {
+  id          String   @id @default(uuid()) @db.Uuid
+  sessionId   String   @db.Uuid
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  resource    String   @db.VarChar(80)
+  windowStart DateTime
+  windowEnd   DateTime
+  used        Int      @default(0)
+  limit       Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([sessionId, resource, windowStart])
+  @@index([windowEnd])
+}
+
+model RightsRevocation {
+  id                String         @id @default(uuid()) @db.Uuid
+  sourceId          String         @db.Uuid
+  source            AudioSource    @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  licenseId         String?        @db.Uuid
+  license           SourceLicense? @relation(fields: [licenseId, sourceId], references: [id, sourceId], onDelete: Restrict)
+  reasonCode        String         @db.VarChar(100)
+  evidenceReference String         @db.VarChar(500)
+  effectiveAt       DateTime
+  createdAt         DateTime       @default(now())
+
+  @@index([sourceId, effectiveAt])
+  @@index([licenseId, sourceId])
+}

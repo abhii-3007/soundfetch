@@ -12,7 +12,7 @@
 | Worker → provider, FFmpeg, and object storage | The worker will retrieve approved assets, pass bounded local files into FFmpeg, and write eligible MP3 outputs to private S3-compatible storage.               |
 | API → client download                         | The API will re-check access before issuing a short-lived download grant for one artifact.                                                                     |
 
-The current web shell and API run independently. `/healthz` checks process liveness. The Prisma schema declares PostgreSQL and the client generator. The worker command validates configuration and exits. Network integrations and domain models begin in later phases.
+The web shell and API run independently. The API contains config, routes, controllers, services, repositories, middleware, providers, validators and utilities. Versioned health and readiness routes, bounded requests, structured redacted logging, strict CORS and shutdown handling are implemented. Prisma models and a transactional PostgreSQL migration cover sessions, independent tracks, sources, licenses, jobs, deliveries, quotas and revocations. The worker command validates configuration and exits. See [API operations](API.md) for configuration and endpoint contracts.
 
 ## Recording identity
 
