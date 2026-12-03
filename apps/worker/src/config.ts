@@ -1,23 +1,36 @@
 import { z } from 'zod'
 
-const workerEnv = z.object({
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: /.+/ }),
-  REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: /.+/ }),
-  S3_ENDPOINT: z.url({ protocol: /^https?$/, hostname: /.+/ }).optional(),
-  S3_REGION: z.string().trim().min(1),
-  S3_BUCKET: z.string().min(3).max(63).regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])$/),
-  AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
-  AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
-  FFMPEG_PATH: z.string().trim().min(1).default('ffmpeg'),
-}).refine(
-  (env) => Boolean(env.AWS_ACCESS_KEY_ID) === Boolean(env.AWS_SECRET_ACCESS_KEY),
-  { path: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'], message: 'Provide both or neither' },
-)
+const workerEnv = z
+  .object({
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: /.+/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: /.+/ }),
+    S3_ENDPOINT: z.url({ protocol: /^https?$/, hostname: /.+/ }).optional(),
+    S3_REGION: z.string().trim().min(1),
+    S3_BUCKET: z
+      .string()
+      .min(3)
+      .max(63)
+      .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])$/),
+    AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
+    AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    FFMPEG_PATH: z.string().trim().min(1).default('ffmpeg'),
+  })
+  .refine(
+    (env) =>
+      Boolean(env.AWS_ACCESS_KEY_ID) === Boolean(env.AWS_SECRET_ACCESS_KEY),
+    {
+      path: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
+      message: 'Provide both or neither',
+    },
+  )
 
 export function readWorkerConfig(env: NodeJS.ProcessEnv) {
   const result = workerEnv.safeParse(env)
   if (!result.success) {
-    throw new Error('Invalid worker configuration: ' + result.error.issues.map(({ path }) => path.join('.')).join(', '))
+    throw new Error(
+      'Invalid worker configuration: ' +
+        result.error.issues.map(({ path }) => path.join('.')).join(', '),
+    )
   }
 
   return result.data

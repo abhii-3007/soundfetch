@@ -3,9 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": [
-    "tests/**/*.ts",
-    "vitest.config.ts",
-    "playwright.config.ts"
-  ]
+  "include": ["tests/**/*.ts", "vitest.config.ts", "playwright.config.ts"]
 }

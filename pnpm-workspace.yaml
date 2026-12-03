@@ -3,6 +3,9 @@ packages:
   - 'packages/*'
 
 strictPeerDependencies: true
-onlyBuiltDependencies:
-  - '@prisma/engines'
-  - esbuild
+savePrefix: ''
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  msgpackr-extract: false
+  prisma: false

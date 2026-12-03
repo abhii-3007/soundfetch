@@ -10,7 +10,9 @@ createRoot(root).render(
   <StrictMode>
     <main className="mx-auto max-w-3xl px-6 py-20">
       <PageTitle>SoundFetch</PageTitle>
-      <p className="mt-4 text-slate-600">Music discovery and downloads are not available yet.</p>
+      <p className="mt-4 text-slate-600">
+        Music discovery and downloads are not available yet.
+      </p>
     </main>
   </StrictMode>,
 )
