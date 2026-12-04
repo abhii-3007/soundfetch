@@ -30,9 +30,19 @@ export function createApp(
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', false)
-  app.use(helmet())
+  app.use(helmet({ xFrameOptions: { action: 'deny' } }))
   app.use(requestContext(config.REQUEST_TIMEOUT_MS))
   app.use(cors(config))
+  app.use((req, _res, next) => {
+    if (
+      Object.keys(req.query).length &&
+      !/^\/api\/v1\/(?:search(?:\/suggestions)?|history|tracks\/[^/]+\/sources\/[^/]+\/download)\/?$/i.test(
+        req.path,
+      )
+    )
+      throw new ApiError(400, 'INVALID_QUERY', 'Unexpected query parameters.')
+    next()
+  })
   app.use(
     express.json({
       limit: config.BODY_LIMIT_BYTES,
@@ -40,6 +50,21 @@ export function createApp(
       inflate: false,
     }),
   )
+  app.use((req, _res, next) => {
+    if (
+      req.body !== undefined &&
+      !(
+        req.method === 'POST' &&
+        /^\/api\/v1\/(?:downloads|tracks\/resolve)\/?$/i.test(req.path)
+      )
+    )
+      throw new ApiError(
+        400,
+        'UNEXPECTED_BODY',
+        'This route does not accept a request body.',
+      )
+    next()
+  })
   app.get('/healthz', (_request, response) => {
     response.json({ status: 'ok' })
   })

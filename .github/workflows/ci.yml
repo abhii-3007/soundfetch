@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
         env:
           POSTGRES_USER: soundfetch
           POSTGRES_DB: soundfetch_test
@@ -20,7 +20,7 @@ jobs:
           - 127.0.0.1:5432:5432
         options: --health-cmd "pg_isready -U soundfetch -d soundfetch_test" --health-interval 5s --health-timeout 3s --health-retries 12
       redis:
-        image: redis:7.4-alpine
+        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 127.0.0.1:6379:6379
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 12
@@ -31,15 +31,50 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
       - run: pnpm db:validate
       - run: pnpm db:migrate
       - run: pnpm test:integration
       - run: docker compose --env-file infra/.env.example -f infra/compose.yaml config --quiet
+      - name: Verify the isolated media worker
+        run: |
+          docker build -f infra/worker.Dockerfile -t soundfetch-worker:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777 \
+            --memory 1800m --cpus 2 --pids-limit 96 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/tests,readonly" \
+            soundfetch-worker:ci node /tests/worker-image-smoke.mjs
+      - name: Scan secrets and generate the CycloneDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -o syft.tar.gz https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  syft.tar.gz" | sha256sum --check
+          tar -xzf syft.tar.gz syft
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --log-opts="--all" .
+          for output in apps/{web,api,worker}/dist packages/shared/dist; do
+            "$RUNNER_TEMP/gitleaks" dir --redact=100 "$output"
+          done
+          "$RUNNER_TEMP/syft" scan file:pnpm-lock.yaml -o cyclonedx-json="$RUNNER_TEMP/soundfetch.cdx.json"
+          node -e 'const b = require(process.argv[1]); if (b.bomFormat !== "CycloneDX" || !b.components?.some(c => c.name === "express")) process.exit(1)' "$RUNNER_TEMP/soundfetch.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soundfetch-sbom
+          path: ${{ runner.temp }}/soundfetch.cdx.json
+          if-no-files-found: error

@@ -4,7 +4,7 @@ import type { FetchJson, MetadataProvider, SearchQuery } from './metadata.js'
 const uuid = z.uuid()
 const name = z.string().trim().min(1).max(500)
 const isrc = z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/)
-const credits = z.array(z.object({ name })).min(1)
+const credits = z.array(z.object({ name })).min(1).max(100)
 const recording = z.object({
   id: uuid,
   title: name,

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ApiError } from '../utilities/errors.js'
 import { trustedTrackId } from './search.js'
 import type { AudioSourceService } from '../services/audio-sources.js'
+import { sendCatalogFile } from '../utilities/catalog-file.js'
 
 const sourceId = z.union([
   z.templateLiteral(['owned_', z.uuid()]),
@@ -35,13 +36,12 @@ export function audioSourceRoutes(
     const signal = res.locals.signal as AbortSignal
     const { path } = await service.preview(source.data.slice(6), signal)
     if (signal.aborted) return
-    res.set('Cache-Control', 'private, no-store').type('audio/mpeg')
-    await new Promise<void>((resolve, reject) =>
-      res.sendFile(
-        path,
-        { cacheControl: false, lastModified: false },
-        (error) => (error ? reject(error) : resolve()),
-      ),
+    await sendCatalogFile(
+      req,
+      res,
+      path,
+      { mime: 'audio/mpeg', maxBytes: 2 * 1024 * 1024 },
+      signal,
     )
   })
   router.get('/tracks/:id/sources/:sourceId/download', async (req, res) => {
@@ -81,14 +81,16 @@ export function audioSourceRoutes(
         'DOWNLOAD_SESSION_REQUIRED',
         'Use an authenticated download job for this source.',
       )
-    res.type(grant.format === 'wav' ? 'audio/wav' : 'audio/mpeg')
-    await new Promise<void>((resolve, reject) =>
-      res.download(
-        grant.path,
-        'soundfetch.' + grant.format,
-        { acceptRanges: false, cacheControl: false, lastModified: false },
-        (error) => (error ? reject(error) : resolve()),
-      ),
+    await sendCatalogFile(
+      req,
+      res,
+      grant.path,
+      {
+        attachment: 'soundfetch.' + grant.format,
+        mime: grant.format === 'wav' ? 'audio/wav' : 'audio/mpeg',
+        maxBytes: 40 * 1024 * 1024,
+      },
+      signal,
     )
   })
   return router

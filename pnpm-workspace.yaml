@@ -3,6 +3,8 @@ packages:
   - 'packages/*'
 
 strictPeerDependencies: true
+overrides:
+  '@prisma/config>effect': 3.22.1
 savePrefix: ''
 allowBuilds:
   '@prisma/engines': true

@@ -97,6 +97,8 @@ const schema = z
     { path: ['NODE_ENV'] },
   )
 export function readApiConfig(env: NodeJS.ProcessEnv) {
+  if (env.NODE_ENV === 'production' && env.NODE_TLS_REJECT_UNAUTHORIZED === '0')
+    throw new Error('Production requires TLS certificate verification')
   const result = schema.safeParse(env)
   if (!result.success)
     throw new Error(

@@ -30,6 +30,7 @@ services:
           create_host_path: false
     networks: [audio-private]
     environment:
+      NODE_ENV: development
       DATABASE_URL: ${AUDIO_WORKER_DATABASE_URL:?Set AUDIO_WORKER_DATABASE_URL}
       REDIS_URL: redis://redis:6379
       REDIS_NAMESPACE: ${REDIS_NAMESPACE:-soundfetch-dev}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import type { SearchPage, Track } from '@soundfetch/shared'
 import type { MetadataProvider, SearchQuery } from '../providers/metadata.js'
 import { ApiError } from '../utilities/errors.js'
@@ -8,6 +9,43 @@ export interface SearchCache {
   set(key: string, value: string, ttl: number): Promise<unknown>
 }
 export const maxOffset = 500
+const cachedLabel = z.string().min(1).max(500)
+const cachedTrack: z.ZodType<Track> = z
+  .strictObject({
+    id: z.string().max(128),
+    provider: z.enum(['musicbrainz', 'jamendo', 'owned']),
+    providerTrackId: z.string().max(128),
+    title: cachedLabel,
+    artist: cachedLabel,
+    featuredArtists: z.array(cachedLabel).max(100),
+    album: cachedLabel.nullable(),
+    artwork: z
+      .string()
+      .regex(
+        /^https:\/\/coverartarchive\.org\/release\/[0-9a-f-]{36}\/front-250$/i,
+      )
+      .nullable(),
+    durationMs: z.int().nonnegative().nullable(),
+    version: cachedLabel.nullable(),
+    isrc: z.string().max(12).nullable(),
+    releaseDate: z.string().max(10).nullable(),
+    sourceUrl: z
+      .string()
+      .regex(/^https:\/\/musicbrainz\.org\/recording\/[0-9a-f-]{36}$/i),
+    attribution: cachedLabel,
+  })
+  .refine(
+    (track) =>
+      track.provider === 'musicbrainz' &&
+      z.uuid().safeParse(track.providerTrackId).success &&
+      track.id === 'musicbrainz_' + track.providerTrackId &&
+      track.sourceUrl ===
+        'https://musicbrainz.org/recording/' + track.providerTrackId,
+  )
+const cachedPage = z.strictObject({
+  items: z.array(cachedTrack).max(30),
+  nextOffset: z.int().nonnegative().nullable(),
+})
 export const normalized = (s: string) =>
   s.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')
 function identity(track: Track) {
@@ -36,6 +74,7 @@ export function createSearch(
   async function cached<T>(
     provider: MetadataProvider,
     request: unknown,
+    schema: z.ZodType<T>,
     load: () => Promise<T>,
     signal: AbortSignal,
   ): Promise<T> {
@@ -45,12 +84,14 @@ export function createSearch(
       createHash('sha256')
         .update(JSON.stringify([name, request]))
         .digest('hex')
-    if (cacheSeconds) {
+    if (cacheSeconds && name === 'musicbrainz') {
       try {
         const item = await cache.get(key)
         if (item !== null) {
           signal.throwIfAborted()
-          return JSON.parse(item) as T
+          if (Buffer.byteLength(item) > 1024 * 1024)
+            throw new Error('Catalog cache entry exceeds size limit')
+          return schema.parse(JSON.parse(item))
         }
       } catch {
         log('info', 'search_cache_read_failed', { provider: name })
@@ -59,7 +100,7 @@ export function createSearch(
     signal.throwIfAborted()
     const result = await load()
     signal.throwIfAborted()
-    if (cacheSeconds)
+    if (cacheSeconds && name === 'musicbrainz')
       try {
         await cache.set(key, JSON.stringify(result), cacheSeconds)
       } catch {
@@ -92,6 +133,7 @@ export function createSearch(
           return cached(
             provider,
             [query, pagination],
+            cachedPage,
             () => provider.searchTracks(query, pagination, signal),
             signal,
           )
@@ -155,6 +197,11 @@ export function createSearch(
         const item = await cached(
           provider,
           ['track', id],
+          cachedTrack
+            .nullable()
+            .refine(
+              (recording) => !recording || recording.providerTrackId === id,
+            ),
           () => provider.getTrackDetails(id, signal),
           signal,
         )

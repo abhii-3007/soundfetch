@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ApiError } from '../utilities/errors.js'
 import { log } from '../utilities/logger.js'
 import { spotifyId } from '../validators/spotify.js'
+import { boundedJson, providerFetch, type ProviderFetcher } from './outbound.js'
 
 export interface SpotifyRateGate {
   reserve(): Promise<number>
@@ -56,7 +57,7 @@ function unavailable() {
 export function createSpotifyClient(
   credentials: { clientId: string; clientSecret: string; market: string },
   rateGate: SpotifyRateGate,
-  fetcher: typeof fetch = fetch,
+  fetcher: ProviderFetcher = providerFetch,
 ) {
   let access: { value: string; expiresAt: number } | undefined
   let refreshing: Promise<NonNullable<typeof access>> | undefined
@@ -82,7 +83,7 @@ export function createSpotifyClient(
 
   async function read(response: Response) {
     try {
-      return (await response.json()) as unknown
+      return await boundedJson(response, 128 * 1024)
     } catch {
       throw unavailable()
     }

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+security-artifacts/
 playwright-report/
 playwright/.cache/
 test-results/
@@ -15,5 +16,7 @@ test-results/
 /apps/api/src/generated/
 *.pem
 *.key
+*.p12
+*.pfx
 .DS_Store
 Thumbs.db

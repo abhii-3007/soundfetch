@@ -65,6 +65,8 @@ int main(int argc, char *argv[]) {
   if (!filter) return 125;
   int blocked[] = { SCMP_SYS(socket), SCMP_SYS(socketpair), SCMP_SYS(connect),
     SCMP_SYS(io_uring_setup), SCMP_SYS(ptrace), SCMP_SYS(unshare), SCMP_SYS(setns),
+    SCMP_SYS(kill), SCMP_SYS(tkill), SCMP_SYS(tgkill), SCMP_SYS(pidfd_open),
+    SCMP_SYS(pidfd_send_signal), SCMP_SYS(pidfd_getfd),
     SCMP_SYS(process_vm_readv), SCMP_SYS(process_vm_writev) };
   for (unsigned i = 0; i < sizeof(blocked) / sizeof(blocked[0]); i++)
     if (seccomp_rule_add(filter, SCMP_ACT_ERRNO(1), blocked[i], 0)) return 125;

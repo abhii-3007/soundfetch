@@ -4,13 +4,17 @@ export function redact(value: unknown, depth = 0): unknown {
   if (typeof value === 'string')
     return value
       .replace(/(?:https?|postgres(?:ql)?|rediss?):\/\/\S+/gi, '[REDACTED_URL]')
-      .replace(/Bearer\s+\S+/gi, '[REDACTED]')
+      .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[REDACTED]')
+      .replace(
+        /(?:__Host-)?soundfetch_session=[^;\s,]*/gi,
+        'session=[REDACTED]',
+      )
   if (Array.isArray(value)) return value.map((v) => redact(v, depth + 1))
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [
         k,
-        /password|secret|token|authorization|cookie|credential|url|body|query|stack|error|message/i.test(
+        /password|secret|token|authorization|cookie|credential|api.?key|access.?key|session.?id|signature|url|body|query|stack|error|message/i.test(
           k,
         )
           ? '[REDACTED]'

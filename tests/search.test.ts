@@ -26,6 +26,27 @@ const track: Track = {
   sourceUrl: 'https://musicbrainz.org/',
   attribution: 'MusicBrainz',
 }
+it('discards invalid cached catalog data and reloads from the adapter', async () => {
+  const adapter: MetadataProvider = {
+    getProviderCapabilities: () => ({
+      name: 'musicbrainz',
+      minIntervalMs: 1000,
+      cacheSeconds: 900,
+      downloadableCatalog: false,
+    }),
+    searchTracks: vi.fn(async () => ({ items: [], nextOffset: null })),
+    getTrackDetails: vi.fn(async () => null),
+  }
+  const invalid = { ...track, artwork: 'https://unapproved.example/image' }
+  const service = createSearch([adapter], {
+    get: async () => JSON.stringify({ items: [invalid], nextOffset: null }),
+    set: async () => {},
+  })
+  expect(
+    (await service.search({ text: 'Étoile' }, 10, null, signal)).items,
+  ).toEqual([])
+  expect(adapter.searchTracks).toHaveBeenCalledOnce()
+})
 it('quotes Unicode queries and combines title and artist clauses', () => {
   expect(musicBrainzQuery({ title: 'Étoile "live"', artist: 'Björk' })).toBe(
     'recording:"Étoile \\"live\\"" AND artist:"Björk"',

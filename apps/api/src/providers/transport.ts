@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { FetchJson } from './metadata.js'
+import { boundedJson, providerFetch, type ProviderFetcher } from './outbound.js'
 class HttpFailure extends Error {
   constructor(
     readonly status: number,
@@ -10,7 +11,7 @@ class HttpFailure extends Error {
 }
 export function providerTransport(
   acquire: () => Promise<boolean>,
-  fetcher: typeof fetch = fetch,
+  fetcher: ProviderFetcher = providerFetch,
   timeoutMs = 2200,
   waitForSlotMs = 1300,
 ): FetchJson {
@@ -56,7 +57,7 @@ export function providerTransport(
               Number.isFinite(wait) ? wait : 0,
             )
           }
-          const body: unknown = await response.json()
+          const body = await boundedJson(response, 1024 * 1024)
           failures = 0
           return body
         } catch (error) {

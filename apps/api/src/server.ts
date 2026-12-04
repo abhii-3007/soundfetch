@@ -8,6 +8,7 @@ import { log } from './utilities/logger.js'
 import { createSearch } from './services/search.js'
 import { musicBrainz, jamendo } from './providers/catalogs.js'
 import { providerTransport } from './providers/transport.js'
+import { providerFetch } from './providers/outbound.js'
 import { createSpotifyClient } from './providers/spotify.js'
 import { ownedCatalog } from './providers/owned-audio.js'
 import { jamendoAudio } from './providers/jamendo-audio.js'
@@ -34,7 +35,7 @@ const transport = (name: string, interval: number) =>
         interval,
         'NX',
       )) === 'OK',
-    fetch,
+    providerFetch,
     2200,
     Math.min(interval + 350, 2300),
   )
@@ -145,6 +146,7 @@ const server = createApp(
   downloads,
 ).listen(config.API_PORT, config.API_HOST, () => log('info', 'server_started'))
 server.requestTimeout = config.REQUEST_TIMEOUT_MS
+server.maxHeadersCount = 100
 server.headersTimeout = Math.min(5000, config.REQUEST_TIMEOUT_MS)
 server.timeout = config.REQUEST_TIMEOUT_MS
 server.keepAliveTimeout = 5000

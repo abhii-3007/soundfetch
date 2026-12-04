@@ -24,9 +24,6 @@ export interface MediaInput {
 }
 type Processor = (input: MediaInput) => Promise<string>
 const active = [...activeDownloadStates]
-const objectKey = z
-  .string()
-  .regex(/^temporary\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.mp3$/)
 const payload = z.strictObject({ id: z.uuid() })
 export function runDownloadWorker(
   db: PrismaClient,
@@ -97,7 +94,7 @@ export function runDownloadWorker(
       let upload: string | undefined
       let ready = false
       try {
-        if (job.objectKey) await storage.remove(objectKey.parse(job.objectKey))
+        if (job.objectKey) await storage.remove(job.objectKey)
         const source = await owned.authorizeProcessing(
           job.sourceId,
           signal,
@@ -227,8 +224,9 @@ export function runDownloadWorker(
       take: 50,
     })
     for (const job of terminal) {
+      if (!job.objectKey) continue
       try {
-        await storage.remove(objectKey.parse(job.objectKey))
+        await storage.remove(job.objectKey)
         await db.downloadJob.updateMany({
           where: { id: job.id, objectKey: job.objectKey, status: job.status },
           data: { objectKey: null },

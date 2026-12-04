@@ -137,7 +137,9 @@ export function mediaProcessor(tools: Tools) {
       throw new UnrecoverableError('INVALID_MEDIA')
     const handle = await open(
       sourcePath,
-      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
     )
     try {
       const file = await handle.stat()

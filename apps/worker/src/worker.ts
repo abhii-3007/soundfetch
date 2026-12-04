@@ -13,7 +13,7 @@ const config = readWorkerConfig(process.env)
 const root = config.OWNED_AUDIO_ROOT
 if (!root) throw new Error('OWNED_AUDIO_ROOT is required for the audio worker.')
 if (
-  process.env.NODE_ENV === 'production' &&
+  config.NODE_ENV === 'production' &&
   (!config.MEDIA_LAUNCHER ||
     process.getuid?.() === 0 ||
     process.platform !== 'linux')

@@ -1,0 +1,26 @@
+{$PUBLIC_HOST} {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://coverartarchive.org https://archive.org https://*.archive.org https://i.scdn.co; font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	handle /api/* {
+		reverse_proxy {$API_UPSTREAM} {
+			header_up Host {http.request.hostport}
+			header_down -Content-Security-Policy
+			header_down -Strict-Transport-Security
+			header_down -X-Frame-Options
+			header_down -Referrer-Policy
+			header_down -X-Content-Type-Options
+		}
+	}
+	handle {
+		root * /srv/soundfetch
+		try_files {path} /index.html
+		file_server
+	}
+}

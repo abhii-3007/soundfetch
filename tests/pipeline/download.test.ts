@@ -406,6 +406,9 @@ it('converts original licensed audio, isolates sessions, cancels queued jobs, an
     })
     const audio = await fetch(preview, { headers: { Range: 'bytes=0-255' } })
     expect(audio.status).toBe(206)
+    expect(
+      (await fetch(preview, { headers: { Range: 'bytes=0-1,4-8' } })).status,
+    ).toBe(416)
     expect(audio.headers.get('cache-control')).toBe('private, no-store')
     expect(audio.headers.get('content-type')).toContain('audio/mpeg')
     if (process.env.TEST_PIPELINE_BROWSER === 'true') {

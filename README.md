@@ -14,7 +14,7 @@ SoundFetch is a foundation for music discovery, recording selection, and authori
 
 ## Requirements
 
-- Node.js 24 LTS. The workspace accepts 24.11 or newer on the 24 line. CI uses the version in `.node-version`.
+- Node.js 24 LTS. The workspace accepts 24.22.3 or newer on the 24 line. CI and the worker image use 24.23.0.
 - pnpm 10.34.9. Install with `npm install --global pnpm@10.34.9` or use the pinned version through Corepack.
 - Docker Engine or Docker Desktop and Docker Compose v2 or newer for infrastructure. Use a current engine for loopback port isolation.
 - Playwright Chromium for the browser smoke test. On Linux CI use `pnpm exec playwright install --with-deps chromium`.
@@ -67,4 +67,4 @@ Run `pnpm --filter @soundfetch/web dev` and open `/design-system` for the develo
 - [Provider compliance](docs/PROVIDER_COMPLIANCE.md)
 - [Roadmap](docs/ROADMAP.md)
 
-Runtime and tooling choices follow the official compatibility documentation for [Node.js LTS](https://nodejs.org/en/about/previous-releases), [pnpm](https://pnpm.io/10.x/installation), [React](https://react.dev/versions), [Vite](https://vite.dev/guide/), [Tailwind](https://tailwindcss.com/docs/installation/using-vite), [Express](https://expressjs.com/en/starter/installing/), [Prisma 7](https://www.prisma.io/docs/guides/upgrade-prisma-orm/v7), [BullMQ](https://docs.bullmq.io/guide/redis-tm-compatibility/), [TypeScript](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html), and [typescript-eslint](https://typescript-eslint.io/users/dependency-versions/). Manifest pins and `pnpm-lock.yaml` fix npm versions. The local PostgreSQL and Redis image tags track supported patch releases within their chosen lines.
+Runtime and tooling choices follow the official compatibility documentation for [Node.js LTS](https://nodejs.org/en/about/previous-releases), [pnpm](https://pnpm.io/10.x/installation), [React](https://react.dev/versions), [Vite](https://vite.dev/guide/), [Tailwind](https://tailwindcss.com/docs/installation/using-vite), [Express](https://expressjs.com/en/starter/installing/), [Prisma 7](https://www.prisma.io/docs/guides/upgrade-prisma-orm/v7), [BullMQ](https://docs.bullmq.io/guide/redis-tm-compatibility/), [TypeScript](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html), and [typescript-eslint](https://typescript-eslint.io/users/dependency-versions/). Manifest pins and `pnpm-lock.yaml` fix npm versions. Docker configurations pin their base images by digest.

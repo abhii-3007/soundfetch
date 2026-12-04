@@ -1,0 +1,24 @@
+# Deployment template. Set the dedicated API uid and populate the sets before loading.
+define api_uid = 10001
+table inet soundfetch_egress {
+  set resolver4 { type ipv4_addr; }
+  set resolver6 { type ipv6_addr; }
+  set providers4 { type ipv4_addr; }
+  set providers6 { type ipv6_addr; }
+  set dependencies4 { type ipv4_addr . inet_service; }
+  set dependencies6 { type ipv6_addr . inet_service; }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid $api_uid ct state established,related accept
+    meta skuid $api_uid ip daddr @resolver4 udp dport 53 accept
+    meta skuid $api_uid ip6 daddr @resolver6 udp dport 53 accept
+    meta skuid $api_uid ip daddr @resolver4 tcp dport 53 accept
+    meta skuid $api_uid ip6 daddr @resolver6 tcp dport 53 accept
+    meta skuid $api_uid ip daddr @providers4 tcp dport 443 accept
+    meta skuid $api_uid ip6 daddr @providers6 tcp dport 443 accept
+    meta skuid $api_uid ip daddr . tcp dport @dependencies4 accept
+    meta skuid $api_uid ip6 daddr . tcp dport @dependencies6 accept
+    meta skuid $api_uid counter reject
+  }
+}

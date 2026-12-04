@@ -5,7 +5,7 @@ import { ApiError } from '../utilities/errors.js'
 import { parseSpotifyTrack } from '../validators/spotify.js'
 import { SpotifyRateLimit, type SpotifyClient } from '../providers/spotify.js'
 
-const request = z.strictObject({ url: z.string() })
+const request = z.strictObject({ url: z.string().min(1).max(512) })
 export function spotifyRoutes(config: ApiConfig, resolve?: SpotifyClient) {
   const router = Router()
   router.post('/tracks/resolve', async (req, res) => {

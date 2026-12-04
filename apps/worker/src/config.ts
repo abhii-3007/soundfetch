@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 const workerEnv = z
   .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: /.+/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: /.+/ }),
     S3_ENDPOINT: z.url({ protocol: /^https?$/, hostname: /.+/ }).optional(),
@@ -34,6 +35,8 @@ const workerEnv = z
   )
 
 export function readWorkerConfig(env: NodeJS.ProcessEnv) {
+  if (env.NODE_ENV === 'production' && env.NODE_TLS_REJECT_UNAUTHORIZED === '0')
+    throw new Error('Production requires TLS certificate verification')
   const result = workerEnv.safeParse(env)
   if (!result.success) {
     throw new Error(
